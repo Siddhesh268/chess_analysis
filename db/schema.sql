@@ -197,6 +197,79 @@ CREATE TABLE dbo.player_ratings (
 GO
 
 /* =====================================================================
+   Accounts (v3): app users, sessions, which games each user can see, audit log
+   ===================================================================== */
+IF OBJECT_ID(N'dbo.app_users', N'U') IS NULL
+CREATE TABLE dbo.app_users (
+    user_id         INT IDENTITY(1,1) NOT NULL,
+    login_name      NVARCHAR(64)   NOT NULL,
+    display_name    NVARCHAR(100)  NOT NULL,
+    password_hash   VARCHAR(200)   NOT NULL,              -- scrypt$N$salt$hash (never the password)
+    role            VARCHAR(10)    NOT NULL CONSTRAINT df_app_users_role DEFAULT ('user'),
+    chess_username  NVARCHAR(64)   NULL,                  -- links the account to players.username
+    is_active       BIT            NOT NULL CONSTRAINT df_app_users_active DEFAULT (1),
+    failed_logins   TINYINT        NOT NULL CONSTRAINT df_app_users_failed DEFAULT (0),
+    locked_until    DATETIME2(0)   NULL,                  -- UTC
+    created_at      DATETIME2(0)   NOT NULL CONSTRAINT df_app_users_created DEFAULT (SYSUTCDATETIME()),
+    last_login_at   DATETIME2(0)   NULL,                  -- UTC
+    CONSTRAINT pk_app_users PRIMARY KEY CLUSTERED (user_id),
+    CONSTRAINT uq_app_users_login UNIQUE (login_name),
+    CONSTRAINT ck_app_users_role CHECK (role IN ('admin','user'))
+);
+GO
+
+IF OBJECT_ID(N'dbo.app_sessions', N'U') IS NULL
+CREATE TABLE dbo.app_sessions (
+    token_hash    CHAR(64)       NOT NULL,                -- SHA-256 of the cookie token
+    user_id       INT            NOT NULL,
+    created_at    DATETIME2(0)   NOT NULL CONSTRAINT df_app_sessions_created DEFAULT (SYSUTCDATETIME()),
+    expires_at    DATETIME2(0)   NOT NULL,
+    last_seen_at  DATETIME2(0)   NOT NULL CONSTRAINT df_app_sessions_seen DEFAULT (SYSUTCDATETIME()),
+    ip            VARCHAR(45)    NULL,
+    user_agent    NVARCHAR(200)  NULL,
+    CONSTRAINT pk_app_sessions PRIMARY KEY CLUSTERED (token_hash),
+    CONSTRAINT fk_app_sessions_user FOREIGN KEY (user_id) REFERENCES dbo.app_users (user_id) ON DELETE CASCADE
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_app_sessions_user' AND object_id = OBJECT_ID(N'dbo.app_sessions'))
+    CREATE INDEX ix_app_sessions_user ON dbo.app_sessions (user_id, expires_at);
+GO
+
+-- which games each account can see (a game two users both import is stored once, linked twice)
+IF OBJECT_ID(N'dbo.user_games', N'U') IS NULL
+CREATE TABLE dbo.user_games (
+    user_id   INT           NOT NULL,
+    game_id   INT           NOT NULL,
+    added_at  DATETIME2(0)  NOT NULL CONSTRAINT df_user_games_added DEFAULT (SYSUTCDATETIME()),
+    CONSTRAINT pk_user_games PRIMARY KEY CLUSTERED (user_id, game_id),
+    CONSTRAINT fk_user_games_user FOREIGN KEY (user_id) REFERENCES dbo.app_users (user_id) ON DELETE CASCADE,
+    CONSTRAINT fk_user_games_game FOREIGN KEY (game_id) REFERENCES dbo.games (game_id) ON DELETE CASCADE
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_user_games_game' AND object_id = OBJECT_ID(N'dbo.user_games'))
+    CREATE INDEX ix_user_games_game ON dbo.user_games (game_id);
+GO
+
+IF OBJECT_ID(N'dbo.audit_log', N'U') IS NULL
+CREATE TABLE dbo.audit_log (
+    log_id      BIGINT IDENTITY(1,1) NOT NULL,
+    at          DATETIME2(0)   NOT NULL CONSTRAINT df_audit_log_at DEFAULT (SYSUTCDATETIME()),   -- UTC
+    user_id     INT            NULL,
+    login_name  NVARCHAR(64)   NULL,
+    action      VARCHAR(30)    NOT NULL,
+    target      NVARCHAR(200)  NULL,
+    details     NVARCHAR(MAX)  NULL,
+    ip          VARCHAR(45)    NULL,
+    CONSTRAINT pk_audit_log PRIMARY KEY CLUSTERED (log_id),
+    CONSTRAINT ck_audit_log_details CHECK (details IS NULL OR ISJSON(details) = 1),
+    CONSTRAINT fk_audit_log_user FOREIGN KEY (user_id) REFERENCES dbo.app_users (user_id) ON DELETE SET NULL
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_audit_log_user' AND object_id = OBJECT_ID(N'dbo.audit_log'))
+    CREATE INDEX ix_audit_log_user ON dbo.audit_log (user_id, log_id DESC);
+GO
+
+/* =====================================================================
    Views
    ===================================================================== */
 CREATE OR ALTER VIEW dbo.v_latest_review AS
@@ -362,7 +435,9 @@ BEGIN
                    game_id = s.game_id, updated_at = SYSDATETIME()
     WHEN NOT MATCHED BY TARGET THEN
         INSERT (player_id, time_class, rating, as_of_date, source, game_id)
-        VALUES (s.player_id, s.time_class, s.rating, s.played_on, 'game', s.game_id);
+        VALUES (s.player_id, s.time_class, s.rating, s.played_on, 'game', s.game_id)
+    WHEN NOT MATCHED BY SOURCE AND t.source = 'game' AND (@PlayerId IS NULL OR t.player_id = @PlayerId) THEN
+        DELETE;                                   -- the games behind this rating were deleted
 
     -- players.latest_rating = rating in the time class played most recently
     UPDATE p
@@ -436,7 +511,8 @@ CREATE OR ALTER PROCEDURE dbo.usp_SaveGame
     @Game     NVARCHAR(MAX),
     @GameId   INT OUTPUT,
     @IsNew    BIT OUTPUT,
-    @ReviewId INT OUTPUT
+    @ReviewId INT OUTPUT,
+    @UserId   INT = NULL                    -- app user saving the game: gets it in "My games"
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -554,29 +630,129 @@ BEGIN
     EXEC dbo.usp_RefreshPlayerRatings @PlayerId = @WhiteId;
     EXEC dbo.usp_RefreshPlayerRatings @PlayerId = @BlackId;
 
+    IF @UserId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dbo.user_games WHERE user_id = @UserId AND game_id = @GameId)
+        INSERT dbo.user_games (user_id, game_id) VALUES (@UserId, @GameId);
+
     COMMIT TRANSACTION;
 END;
 GO
 
--- full report for one player:  EXEC dbo.usp_PlayerReport @Username = N'Siddhesh2608';
+/* Full report for one player.  @UserId = an app user -> only games that user can see; NULL -> all games (admin).
+   EXEC dbo.usp_PlayerReport @Username = N'Siddhesh2608';
+   Result sets: 1 record, 2 accuracy, 3 move types, 4 openings, 5 recent games, 6 profile, 7 rating history */
 CREATE OR ALTER PROCEDURE dbo.usp_PlayerReport
-    @Username NVARCHAR(64)
+    @Username NVARCHAR(64),
+    @UserId   INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
-    SELECT * FROM dbo.v_player_results  WHERE username = @Username;
-    SELECT * FROM dbo.v_player_accuracy WHERE username = @Username;
-    SELECT classification, moves
-      FROM dbo.v_player_move_classes WHERE username = @Username
-     ORDER BY CHARINDEX(',' + classification + ',',
+    CREATE TABLE #g (game_id INT NOT NULL PRIMARY KEY);
+    INSERT #g (game_id)
+    SELECT g.game_id
+      FROM dbo.games g
+      JOIN dbo.players w ON w.player_id = g.white_player_id
+      JOIN dbo.players b ON b.player_id = g.black_player_id
+     WHERE (w.username = @Username OR b.username = @Username)
+       AND (@UserId IS NULL OR EXISTS (SELECT 1 FROM dbo.user_games ug WHERE ug.user_id = @UserId AND ug.game_id = g.game_id));
+
+    SELECT pg.player_id, pg.username, pg.is_bot, p.latest_rating,
+           COUNT(*) AS games,
+           SUM(CASE WHEN pg.outcome = 'win'  THEN 1 ELSE 0 END) AS wins,
+           SUM(CASE WHEN pg.outcome = 'loss' THEN 1 ELSE 0 END) AS losses,
+           SUM(CASE WHEN pg.outcome = 'draw' THEN 1 ELSE 0 END) AS draws,
+           MAX(pg.played_on) AS last_game_on
+      FROM dbo.v_player_games pg
+      JOIN #g ON #g.game_id = pg.game_id
+      JOIN dbo.players p ON p.player_id = pg.player_id
+     WHERE pg.username = @Username
+     GROUP BY pg.player_id, pg.username, pg.is_bot, p.latest_rating;
+
+    SELECT pg.username, COUNT(*) AS reviewed_games,
+           CAST(AVG(CASE WHEN pg.played_as = 'white' THEN r.white_accuracy       ELSE r.black_accuracy       END) AS DECIMAL(5,1)) AS avg_accuracy,
+           CAST(AVG(CASE WHEN pg.played_as = 'white' THEN r.white_opening_acc    ELSE r.black_opening_acc    END) AS DECIMAL(5,1)) AS avg_opening,
+           CAST(AVG(CASE WHEN pg.played_as = 'white' THEN r.white_middlegame_acc ELSE r.black_middlegame_acc END) AS DECIMAL(5,1)) AS avg_middlegame,
+           CAST(AVG(CASE WHEN pg.played_as = 'white' THEN r.white_endgame_acc    ELSE r.black_endgame_acc    END) AS DECIMAL(5,1)) AS avg_endgame
+      FROM dbo.v_player_games pg
+      JOIN #g ON #g.game_id = pg.game_id
+      JOIN dbo.v_latest_review r ON r.game_id = pg.game_id
+     WHERE pg.username = @Username
+     GROUP BY pg.username;
+
+    SELECT rm.classification, COUNT(*) AS moves
+      FROM dbo.v_player_games pg
+      JOIN #g ON #g.game_id = pg.game_id
+      JOIN dbo.v_latest_review r ON r.game_id = pg.game_id
+      JOIN dbo.review_moves rm   ON rm.review_id = r.review_id AND rm.color = LEFT(pg.played_as, 1)
+     WHERE pg.username = @Username AND rm.classification IS NOT NULL
+     GROUP BY rm.classification
+     ORDER BY CHARINDEX(',' + rm.classification + ',',
               ',brilliant,great,best,excellent,good,book,forced,inaccuracy,mistake,miss,blunder,');
-    SELECT * FROM dbo.v_player_openings WHERE username = @Username ORDER BY games DESC;
-    SELECT TOP (20) * FROM dbo.v_games WHERE white = @Username OR black = @Username
-     ORDER BY played_on DESC, game_id DESC;
+
+    SELECT pg.opening, pg.played_as, COUNT(*) AS games,
+           SUM(CASE WHEN pg.outcome = 'win'  THEN 1 ELSE 0 END) AS wins,
+           SUM(CASE WHEN pg.outcome = 'draw' THEN 1 ELSE 0 END) AS draws,
+           CAST(100.0 * AVG(CASE pg.outcome WHEN 'win' THEN 1.0 WHEN 'draw' THEN 0.5 ELSE 0.0 END) AS DECIMAL(5,1)) AS score_pct
+      FROM dbo.v_player_games pg
+      JOIN #g ON #g.game_id = pg.game_id
+     WHERE pg.username = @Username
+     GROUP BY pg.opening, pg.played_as
+     ORDER BY games DESC;
+
+    SELECT TOP (20) g.* FROM dbo.v_games g JOIN #g ON #g.game_id = g.game_id
+     ORDER BY g.played_on DESC, g.game_id DESC;
+
     SELECT * FROM dbo.v_player_profile WHERE username = @Username;
-    SELECT played_on, time_class, rating, opponent, opponent_rating, played_as, result, game_id
-      FROM dbo.v_rating_history WHERE username = @Username
-     ORDER BY played_on, start_time_utc, game_id;
+
+    SELECT h.played_on, h.time_class, h.rating, h.opponent, h.opponent_rating, h.played_as, h.result, h.game_id
+      FROM dbo.v_rating_history h JOIN #g ON #g.game_id = h.game_id
+     WHERE h.username = @Username
+     ORDER BY h.played_on, h.start_time_utc, h.game_id;
+END;
+GO
+
+-- Admin: delete one game (PGN, reviews, moves and user links go with it), then fix both players' ratings
+CREATE OR ALTER PROCEDURE dbo.usp_DeleteGame
+    @GameId INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    DECLARE @W INT, @B INT;
+    SELECT @W = white_player_id, @B = black_player_id FROM dbo.games WHERE game_id = @GameId;
+    IF @W IS NULL THROW 50020, N'Game not found.', 1;
+    BEGIN TRANSACTION;
+        DELETE dbo.games WHERE game_id = @GameId;
+        EXEC dbo.usp_RefreshPlayerRatings @PlayerId = @W;
+        EXEC dbo.usp_RefreshPlayerRatings @PlayerId = @B;
+    COMMIT TRANSACTION;
+END;
+GO
+
+-- Admin: delete a player and every game they played, then fix the opponents' ratings
+CREATE OR ALTER PROCEDURE dbo.usp_DeletePlayer
+    @PlayerId     INT,
+    @GamesDeleted INT = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+    IF NOT EXISTS (SELECT 1 FROM dbo.players WHERE player_id = @PlayerId) THROW 50021, N'Player not found.', 1;
+    DECLARE @Opp TABLE (player_id INT PRIMARY KEY);
+    BEGIN TRANSACTION;
+        INSERT @Opp (player_id)
+        SELECT DISTINCT CASE WHEN white_player_id = @PlayerId THEN black_player_id ELSE white_player_id END
+          FROM dbo.games WHERE @PlayerId IN (white_player_id, black_player_id);
+        DELETE dbo.games WHERE white_player_id = @PlayerId OR black_player_id = @PlayerId;
+        SET @GamesDeleted = @@ROWCOUNT;
+        DELETE @Opp WHERE player_id = @PlayerId;
+        DELETE dbo.players WHERE player_id = @PlayerId;
+        DECLARE @p INT = (SELECT MIN(player_id) FROM @Opp);
+        WHILE @p IS NOT NULL
+        BEGIN
+            EXEC dbo.usp_RefreshPlayerRatings @PlayerId = @p;
+            SET @p = (SELECT MIN(player_id) FROM @Opp WHERE player_id > @p);
+        END
+    COMMIT TRANSACTION;
 END;
 GO
 

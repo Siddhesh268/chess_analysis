@@ -39,6 +39,38 @@ npm start
 Open **http://localhost:3000**. The header shows a green dot with “Database “chess” connected”.
 Opening `index.html` by double-click still works, but nothing is saved in that mode.
 
+## Accounts
+
+Opening the app through the server shows a **sign-in page**.
+
+- The **first account created becomes the admin**. Everyone after that is a normal **user**.
+- **Users** see only their own games: the ones they reviewed or played against bots. Their stats cover those games only.
+- **Admins** see every game (with who added it) and get an **Admin** tab to:
+  - manage users: change roles, disable or enable accounts, reset passwords, add users;
+  - delete players: this removes the player and all their games, then fixes the opponents' ratings;
+  - delete games;
+  - see the **activity log**: sign-ins, failed sign-ins, saves, deletes and admin changes, with IP addresses.
+- Passwords are stored as salted scrypt hashes. Sessions are random tokens in an HttpOnly cookie (only their SHA-256 hash is stored) and last 7 days. 5 wrong passwords lock the account for 15 minutes.
+- Set `ALLOW_SIGNUP=false` in `.env` to close self sign-up. Admins can still add users.
+- Opening `index.html` directly (no server) still works without an account, but nothing is saved.
+
+Tables: `app_users`, `app_sessions`, `user_games` (which games each account sees), `audit_log`.
+Procedures: `usp_DeleteGame`, `usp_DeletePlayer`. `usp_PlayerReport` takes an optional `@UserId` to limit stats to one account's games.
+
+Games saved before accounts existed aren't linked to anyone, so only admins see them.
+
+## Native Stockfish (much faster, stronger reviews)
+
+Without it, the app runs Stockfish 10 inside the browser (one core, slower, older evaluation).
+With it, reviews and the Analysis board run the real Stockfish on your PC, using all cores and the NNUE network.
+
+1. Download **Windows x86-64-avx2** from https://stockfishchess.org/download/
+2. Copy `stockfish-windows-x86-64-avx2.exe` into the `engine` folder.
+3. Restart the server. It prints `Engine OK: Stockfish 17.x (N threads, 256 MB hash)`, and the app header shows a green “Engine” dot.
+
+Depth presets become 14 / 18 / 20 / 22 (Quick / Standard / Deep / Deeper). Bots still use the browser engine, because their playing strength is tuned for it.
+Optional `.env` settings: `ENGINE_PATH`, `ENGINE_THREADS`, `ENGINE_HASH_MB`.
+
 ## What gets saved, and when
 
 | When | Tables |
@@ -94,12 +126,17 @@ EXEC dbo.usp_PlayerReport @Username = N'Siddhesh2608';
 
 ## API (used by the app)
 
+All endpoints except `/api/health` and `/api/auth/*` need a signed-in session. Write requests must send the header `X-Chess-Coach: 1`.
+
+- `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET/PATCH /api/me`
+- Admin only: `GET/POST /api/admin/users`, `PATCH /api/admin/users/:id`, `GET /api/admin/players`, `PATCH /api/admin/players/:username`, `DELETE /api/admin/players/:id`, `DELETE /api/games/:id`, `GET /api/admin/activity`
 - `GET  /api/health`
 - `POST /api/games`: save a game, with an optional review
 - `GET  /api/games?player=name&limit=100`
 - `GET  /api/games/:id`: one game with its PGN
-- `GET  /api/players`, `GET /api/players/:username` (stats, ratings, rating history)
-- `PATCH /api/players/:username`: body `{displayName, country, newUsername, timeClass, rating, ratingDate}` → `usp_UpdatePlayer`
+- `GET  /api/players/:username` (stats, ratings, rating history; users get stats from their own games only)
+- `GET  /api/engine`: is native Stockfish available
+- `POST /api/analyze`: `{fen, depth, multipv}` → engine lines (White's point of view)
 
 ## Troubleshooting
 

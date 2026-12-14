@@ -56,6 +56,24 @@ textarea{width:100%;min-height:150px;resize:vertical;border:1px solid var(--line
 .tabs button:hover{background:var(--hov)}
 .tabs button[aria-selected=true]{background:var(--go);border-color:var(--go);color:#fff;box-shadow:0 3px 0 var(--goD)}
 [data-tab][hidden]{display:none!important}
+.tabs button[hidden]{display:none}
+.who{margin-left:auto;display:flex;align-items:center;gap:12px;font-size:13px;font-weight:700}
+.who[hidden]{display:none}
+.lnk{border:0;background:none;padding:6px 2px;color:var(--go);font-weight:700;font-size:13px;min-height:32px}
+.lnk:hover{text-decoration:underline}
+body.locked .tabs,body.locked .sts .who,body.locked [data-tab]{display:none!important}
+.auth{display:none;max-width:420px;margin:40px auto;padding:0 16px}
+body.locked .auth{display:block}
+.auth .card{display:grid;gap:12px;padding:24px}
+.auth h2{margin:0;font-size:26px;line-height:1.1}
+.auth label{display:grid;gap:4px;font-size:13px;color:var(--mute);font-weight:600}
+.auth input{min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 12px;color:var(--ink)}
+.auth .reg[hidden]{display:none}
+.modal{position:fixed;inset:0;background:#0008;display:grid;place-items:center;z-index:50;padding:16px}
+.modal[hidden]{display:none}
+.modal .card{width:min(440px,100%);display:grid;gap:12px}
+.modal label{display:grid;gap:4px;font-size:13px;color:var(--mute);font-weight:600}
+.modal input{min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 12px;color:var(--ink)}
 .sts{flex-basis:100%;display:flex;flex-wrap:wrap;gap:4px 18px}.dbs{font-size:13px;font-weight:600;color:var(--mute);display:flex;align-items:center;gap:6px}
 .dbs::before{content:"";width:9px;height:9px;border-radius:50%;background:#9a968f}
 .dbs.on::before{background:#81b64c}.dbs.err::before{background:#fa412d}
@@ -70,9 +88,37 @@ textarea{width:100%;min-height:150px;resize:vertical;border:1px solid var(--line
     <button role="tab" data-t="play" aria-selected="false">Play bots</button>
     <button role="tab" data-t="openings" aria-selected="false">Openings</button>
     <button role="tab" data-t="games" aria-selected="false">My games</button>
+    <button role="tab" data-t="admin" aria-selected="false" id="adminTab" hidden>Admin</button>
   </nav>
-  <div class="sts"><span class="dbs off" id="dbs">Database: not connected</span><span class="dbs off" id="engs">Engine: Stockfish 10 in the browser</span></div>
+  <div class="sts"><span class="dbs off" id="dbs">Database: not connected</span><span class="dbs off" id="engs">Engine: Stockfish 10 in the browser</span><span class="who" id="who" hidden><span id="whoName"></span><button class="lnk" id="acctBtn">Account</button><button class="lnk" id="logoutBtn">Sign out</button></span></div>
 </header>
+<section class="auth" id="auth" aria-label="Sign in">
+  <form class="card" id="authForm" novalidate>
+    <h2 id="authTitle">Sign in</h2>
+    <p class="note" id="authSub">Your games and reviews are saved to your account.</p>
+    <label>Username<input id="aLogin" autocomplete="username" required></label>
+    <div class="reg" hidden style="display:grid;gap:12px">
+      <label>Your name<input id="aName" autocomplete="name"></label>
+      <label>chess.com username (optional)<input id="aChess" placeholder="e.g. Siddhesh2608"></label>
+    </div>
+    <label>Password<input id="aPass" type="password" autocomplete="current-password" required></label>
+    <label class="reg" hidden>Confirm password<input id="aPass2" type="password" autocomplete="new-password"></label>
+    <p class="err" id="authErr" role="alert"></p>
+    <button class="btn go" id="authGo" type="submit">Sign in</button>
+    <p class="note" id="authSwitchRow"><span id="authSwitchText">New here?</span> <button type="button" class="lnk" id="authSwitch">Create an account</button></p>
+  </form>
+</section>
+<div class="modal" id="acct" hidden role="dialog" aria-modal="true" aria-labelledby="acctT">
+  <form class="card" id="acctForm" novalidate>
+    <h2 id="acctT" style="margin:0;font-size:22px">Your account</h2>
+    <label>Your name<input id="mName"></label>
+    <label>chess.com username<input id="mChess"></label>
+    <label>Current password (only to change it)<input id="mOld" type="password" autocomplete="current-password"></label>
+    <label>New password<input id="mNew" type="password" autocomplete="new-password"></label>
+    <p class="err" id="acctErr" role="alert"></p>
+    <div class="acts"><button class="btn go" type="submit">Save</button><button class="btn" type="button" id="acctClose">Cancel</button></div>
+  </form>
+</div>
 <section class="inp" id="inp" data-tab="new" hidden>
   <div class="card">
     <h2>Paste a game</h2>
@@ -349,6 +395,29 @@ pre.cmd{background:var(--hov);border-radius:8px;padding:10px 12px;overflow-x:aut
     <div id="gstats"></div>
     <div class="of"><input id="gq" type="search" placeholder="Filter by player name" aria-label="Filter by player"><button class="btn" id="gRef">Refresh</button></div>
     <div id="glist"></div>
+  </div>
+</section>
+
+<section class="gw" data-tab="admin" hidden>
+  <div class="card" style="display:grid;gap:12px">
+    <h2>Users</h2>
+    <div id="adUsers"></div>
+    <details><summary class="lnk" style="cursor:pointer">Add a user</summary>
+      <form id="newUser" class="of" style="margin-top:10px" novalidate>
+        <input id="nuLogin" placeholder="Username" aria-label="Username"><input id="nuName" placeholder="Name" aria-label="Name">
+        <input id="nuChess" placeholder="chess.com username" aria-label="chess.com username"><input id="nuPass" type="password" placeholder="Password (8+)" aria-label="Password">
+        <select id="nuRole" aria-label="Role" class="cb"><option value="user">User</option><option value="admin">Admin</option></select>
+        <button class="btn go" type="submit">Create</button>
+      </form><p class="err" id="nuErr"></p></details>
+  </div>
+  <div class="card" style="display:grid;gap:12px">
+    <h2>Players</h2>
+    <p class="note">Deleting a player also deletes every game they played.</p>
+    <div id="adPlayers"></div>
+  </div>
+  <div class="card" style="display:grid;gap:12px">
+    <div class="of" style="margin:0;align-items:center"><h2 style="margin-right:auto">Activity</h2><input id="adActUser" type="search" placeholder="Filter by user" aria-label="Filter activity by user" style="flex:0 1 220px"><button class="btn" id="adRef">Refresh</button></div>
+    <div id="adActivity"></div>
   </div>
 </section>
 
@@ -675,13 +744,13 @@ $('#go').onclick=()=>load($('#pgn').value);
 const gro=new ResizeObserver(renderGraph);gro.observe($('#gfig'));
 
 /* ---------- tabs ---------- */
-const TABS=['review','new','analysis','play','openings','games'];let curTab='review';
+const TABS=['review','new','analysis','play','openings','games','admin'];let curTab='review';
 function tab(t){if(!TABS.includes(t))t='review';if(t==='review'&&!S.moves.length)t='new';curTab=t;
  document.querySelectorAll('[data-tab]').forEach(s=>s.hidden=s.dataset.tab!==t);
  document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.t===t)));
  if(location.hash.slice(1)!==t){try{history.replaceState(null,'','#'+t)}catch(e){}}
  if(t!=='review'&&t!=='analysis')liveWant(null);
- if(t==='review'&&S.moves.length){LV.fen=null;schedule()}if(t==='openings'&&!O.fens.length)opSel(0);if(t==='analysis')renderAn();if(t==='play')renderPlay();if(t==='games')renderGames()}
+ if(t==='review'&&S.moves.length){LV.fen=null;schedule()}if(t==='openings'&&!O.fens.length)opSel(0);if(t==='analysis')renderAn();if(t==='play')renderPlay();if(t==='games')renderGames();if(t==='admin'){if(!ME||ME.role!=='admin'){tab('review');return}renderAdmin()}}
 document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button[data-t]');if(b)tab(b.dataset.t)});
 window.addEventListener('hashchange',()=>tab(location.hash.slice(1)));
 
@@ -847,36 +916,113 @@ $('#pstat').addEventListener('click',e=>{if(e.target.closest('[data-a="prev"]'))
 $('#pgrid').addEventListener('click',e=>{const el=e.target.closest('.sq');if(!el||!P.g||P.over||P.thinking||P.g.turn()!==P.me)return;const res=clickMove(P.g.fen(),P.sel,el.dataset.sq);
  if(res.move){P.last=P.g.move({from:res.move.from,to:res.move.to,promotion:'q'});P.sel=null;pCheck();renderPlay();if(P.over)botSave();else botMove()}else{P.sel=res.sel;renderPlay()}});
 
-/* ---------- database (works when the app is opened through the local server) ---------- */
-const DB={ok:false,name:''};
+/* ---------- server API, accounts and database ---------- */
+const DB={ok:false,name:'',signupOpen:true,hasUsers:true};let ME=null;
+const SERVED=/^https?:$/.test(location.protocol);
+async function api(path,opts={}){const o={method:opts.method||'GET',headers:{'X-Chess-Coach':'1'}};
+ if(opts.body!==undefined){o.headers['Content-Type']='application/json';o.body=JSON.stringify(opts.body)}
+ const r=await fetch(path,o);let j={};try{j=await r.json()}catch(e){}
+ if(r.status===401&&!path.startsWith('api/auth')&&path!=='api/me'&&ME){ME=null;lockApp('Your session ended. Please sign in again.')}
+ if(!r.ok)throw Object.assign(new Error(j.error||('HTTP '+r.status)),{status:r.status});return j}
 function dbShow(msg,err){const el=$('#dbs');el.textContent=msg||(DB.ok?`Database “${DB.name}” connected`:'Database: not connected (open the app through the local server)');el.className='dbs '+(err?'err':DB.ok?'on':'off')}
-async function dbInit(){if(!/^https?:$/.test(location.protocol)){dbShow();return}
- try{const r=await fetch('api/health');const j=await r.json();DB.ok=!!j.ok;DB.name=j.database||'chess';dbShow(DB.ok?'':`Database error: ${j.error||r.status}`,!DB.ok)}catch(e){DB.ok=false;dbShow()}}
+async function dbInit(){if(!SERVED){dbShow();return false}
+ try{const r=await fetch('api/health');const j=await r.json();DB.ok=!!j.ok;DB.name=j.database||'chess';DB.signupOpen=!!j.signupOpen;DB.hasUsers=!!j.hasUsers;dbShow(DB.ok?'':`Database error: ${j.error||r.status}`,!DB.ok)}catch(e){DB.ok=false;dbShow()}
+ return DB.ok}
+
+/* sign-in screen */
+let regMode=false;
+function setAuthMode(reg){regMode=reg;document.querySelectorAll('#authForm .reg').forEach(x=>x.hidden=!reg);
+ $('#authTitle').textContent=reg?(DB.hasUsers?'Create an account':'Create the admin account'):'Sign in';
+ $('#authSub').textContent=reg?(DB.hasUsers?'Your games are private to your account.':'The first account becomes the admin, who can see and manage everything.'):'Your games and reviews are saved to your account.';
+ $('#authGo').textContent=reg?'Create account':'Sign in';$('#aPass').autocomplete=reg?'new-password':'current-password';
+ $('#authSwitchText').textContent=reg?'Already have an account?':'New here?';$('#authSwitch').textContent=reg?'Sign in':'Create an account';
+ $('#authSwitchRow').hidden=!reg&&!DB.signupOpen||(reg&&!DB.hasUsers);$('#authErr').textContent=''}
+function lockApp(msg){document.body.classList.add('locked');$('#who').hidden=true;$('#adminTab').hidden=true;setAuthMode(!DB.hasUsers);if(msg)$('#authErr').textContent=msg;setTimeout(()=>$('#aLogin').focus(),0)}
+function unlockApp(){document.body.classList.remove('locked');$('#who').hidden=false;$('#whoName').textContent=`${ME.displayName} · ${ME.role}`;
+ $('#adminTab').hidden=ME.role!=='admin';if(ME.chessUsername){$('#me').value=ME.chessUsername}
+ engineInit();tab(location.hash.slice(1))}
+$('#authSwitch').onclick=()=>setAuthMode(!regMode);
+$('#authForm').addEventListener('submit',async e=>{e.preventDefault();const err=$('#authErr');err.textContent='';
+ const loginName=$('#aLogin').value.trim(),password=$('#aPass').value;
+ if(!loginName||!password){err.textContent='Enter a username and password.';return}
+ if(regMode){if(!$('#aName').value.trim()){err.textContent='Enter your name.';return}if(password.length<8){err.textContent='Password must be at least 8 characters.';return}if(password!==$('#aPass2').value){err.textContent='The two passwords don’t match.';return}}
+ $('#authGo').disabled=true;
+ try{const j=regMode?await api('api/auth/register',{method:'POST',body:{loginName,password,displayName:$('#aName').value.trim(),chessUsername:$('#aChess').value.trim()}})
+   :await api('api/auth/login',{method:'POST',body:{loginName,password}});
+  ME=j.user;DB.hasUsers=true;$('#aPass').value='';$('#aPass2').value='';unlockApp()}
+ catch(x){err.textContent=x.message}finally{$('#authGo').disabled=false}});
+['#aLogin','#aPass','#aPass2','#aName'].forEach(id=>$(id).addEventListener('input',()=>{$('#authErr').textContent=''}));
+$('#logoutBtn').onclick=async()=>{try{await api('api/auth/logout',{method:'POST',body:{}})}catch(e){}ME=null;S.token++;lockApp()};
+/* account dialog */
+$('#acctBtn').onclick=()=>{$('#mName').value=ME.displayName;$('#mChess').value=ME.chessUsername||'';$('#mOld').value='';$('#mNew').value='';$('#acctErr').textContent='';$('#acct').hidden=false;$('#mName').focus()};
+$('#acctClose').onclick=()=>{$('#acct').hidden=true};
+$('#acct').addEventListener('keydown',e=>{if(e.key==='Escape')$('#acct').hidden=true});
+$('#acctForm').addEventListener('submit',async e=>{e.preventDefault();const err=$('#acctErr');err.textContent='';
+ const body={displayName:$('#mName').value.trim(),chessUsername:$('#mChess').value.trim()};
+ if(!body.displayName){err.textContent='Enter your name.';return}
+ if($('#mNew').value){if($('#mNew').value.length<8){err.textContent='New password must be at least 8 characters.';return}if(!$('#mOld').value){err.textContent='Enter your current password to change it.';return}body.currentPassword=$('#mOld').value;body.newPassword=$('#mNew').value}
+ try{const j=await api('api/me',{method:'PATCH',body});ME=j.user;$('#whoName').textContent=`${ME.displayName} · ${ME.role}`;if(ME.chessUsername)$('#me').value=ME.chessUsername;$('#acct').hidden=true;dbShow('Account updated')}catch(x){err.textContent=x.message}});
+
+/* saving games */
 function gamePayload(){return {pgn:S.pgnText,headers:S.hdr,startFen:S.fens[0],source:S.source==='bot_game'?'bot_game':'pgn_import',
  moves:S.moves.map((m,i)=>({san:m.san,uci:m.uci,color:m.color,fen:S.fens[i]}))}}
-async function postGame(body){const r=await fetch('api/games',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j}
-async function dbSave(){if(!DB.ok||S.source==='study'||!S.moves.length||S.analyzing||S.lines.length!==S.moves.length+1)return;
+const postGame=body=>api('api/games',{method:'POST',body});
+async function dbSave(){if(!DB.ok||!ME||S.source==='study'||!S.moves.length||S.analyzing||S.lines.length!==S.moves.length+1)return;
  const body=gamePayload();const {mid,end}=phases(),n=S.moves.length;const pa=(c,lo,hi)=>{const a=accuracy(c,lo,hi);return a==null?null:+a.toFixed(2)};
  const side=c=>({accuracy:pa(c,0,n),gameRating:gameRating(accuracy(c)),opening:pa(c,0,mid),middlegame:pa(c,mid,end),endgame:pa(c,end,n)});
  body.review={engine:ENG().slice(0,40),depth:S.depth,white:side('w'),black:side('b'),moves:S.moves.map((m,i)=>{const A=S.lines[i]&&S.lines[i][0],B=S.lines[i+1]&&S.lines[i+1][0];const bu=A&&A.pv[0];
   return {cls:S.cls[i]||null,evalBefore:A?A.cpw:null,mateBefore:A?A.mate:null,evalAfter:B?B.cpw:null,mateAfter:B?B.mate:null,bestUci:bu||null,bestSan:bu?mv(S.fens[i],bu).san:null,loss:S.loss[i]??null}})};
  try{const j=await postGame(body);S.gameId=j.gameId;dbShow(`${j.isNew?'Saved':'Updated'} in database: game #${j.gameId} with review`)}catch(e){dbShow('Database save failed: '+e.message,true)}}
-async function botSave(){if(!DB.ok||P.saved||!P.g||!P.g.history().length)return;P.saved=true;
+async function botSave(){if(!DB.ok||!ME||P.saved||!P.g||!P.g.history().length)return;P.saved=true;
  try{const t=pPGN(),G=parsePGN(t);const j=await postGame({pgn:t,headers:G.hdr,startFen:G.fens[0],source:'bot_game',moves:G.moves.map((m,i)=>({san:m.san,uci:m.uci,color:m.color,fen:G.fens[i]}))});
   dbShow(`Bot game saved: game #${j.gameId}`)}catch(e){P.saved=false;dbShow('Database save failed: '+e.message,true)}}
+
+/* My games */
 const fmtAcc=v=>v==null?'–':Number(v).toFixed(1);
+const fmtWhen=v=>{if(!v)return '';const d=new Date(v);return isNaN(d)?String(v):d.toLocaleString([], {dateStyle:'medium',timeStyle:'short'})};
 async function renderGames(){const box=$('#glist'),st=$('#gstats');
- if(!DB.ok){st.innerHTML='';box.innerHTML=`<p>The database isn’t connected. Start the local server, then open <b>http://localhost:3000</b>:</p><pre class="cmd">cd chess-coach\nnpm install\nnpm start</pre><p class="note">See README.md for the database settings.</p>`;return}
- box.innerHTML='<p class="note">Loading…</p>';const q=$('#gq').value.trim();
- try{const r=await fetch('api/games?limit=200'+(q?'&player='+encodeURIComponent(q):''));const rows=await r.json();if(!r.ok)throw new Error(rows.error);
-  box.innerHTML=rows.length?`<table class="gt stack"><thead><tr><th>Date</th><th>White</th><th>Black</th><th>Result</th><th>Opening</th><th class="n">Accuracy W / B</th></tr></thead><tbody>${rows.map(g=>`<tr data-g="${Number(g.game_id)}"><td data-l="Date">${esc(g.played_on||'')}</td><td data-l="White">${esc(g.white)}${g.white_elo?` <span class="note">(${esc(g.white_elo)})</span>`:''}</td><td data-l="Black">${esc(g.black)}${g.black_elo?` <span class="note">(${esc(g.black_elo)})</span>`:''}</td><td data-l="Result" class="res">${esc(g.result)}</td><td data-l="Opening">${esc(g.opening_name||g.eco||'')}</td><td data-l="Accuracy" class="n">${fmtAcc(g.white_accuracy)} / ${fmtAcc(g.black_accuracy)}</td></tr>`).join('')}</tbody></table>`:'<p class="note">No games saved yet. Review a game or finish a bot game and it’s stored automatically.</p>';
+ if(!DB.ok||!ME){st.innerHTML='';box.innerHTML=`<p>The database isn’t connected. Start the local server, then open <b>http://localhost:3000</b>:</p><pre class="cmd">cd chess-coach\nnode server.js</pre><p class="note">See README.md for the database settings.</p>`;return}
+ const admin=ME.role==='admin';box.innerHTML='<p class="note">Loading…</p>';const q=$('#gq').value.trim();
+ try{const rows=await api('api/games?limit=300'+(q?'&player='+encodeURIComponent(q):''));
+  box.innerHTML=rows.length?`<table class="gt stack"><thead><tr><th>Date</th><th>White</th><th>Black</th><th>Result</th><th>Opening</th><th class="n">Accuracy W / B</th>${admin?'<th>Added by</th><th></th>':''}</tr></thead><tbody>${rows.map(g=>`<tr data-g="${Number(g.game_id)}"><td data-l="Date">${esc(g.played_on||'')}</td><td data-l="White">${esc(g.white)}${g.white_elo?` <span class="note">(${esc(g.white_elo)})</span>`:''}</td><td data-l="Black">${esc(g.black)}${g.black_elo?` <span class="note">(${esc(g.black_elo)})</span>`:''}</td><td data-l="Result" class="res">${esc(g.result)}</td><td data-l="Opening">${esc(g.opening_name||g.eco||'')}</td><td data-l="Accuracy" class="n">${fmtAcc(g.white_accuracy)} / ${fmtAcc(g.black_accuracy)}</td>${admin?`<td data-l="Added by">${esc(g.owners||'–')}</td><td><button class="lnk" style="color:#e0402a" data-del="${Number(g.game_id)}" aria-label="Delete game ${Number(g.game_id)}">Delete</button></td>`:''}</tr>`).join('')}</tbody></table>`:'<p class="note">No games saved yet. Review a game or finish a bot game and it’s stored automatically.</p>';
   const me=$('#me').value.trim();st.innerHTML='';
-  if(me){const pr=await fetch('api/players/'+encodeURIComponent(me));if(pr.ok){const p=await pr.json();const R=p.results,A=p.accuracy||{};
-   st.innerHTML=`<div class="gst"><div>Games<b>${esc(R.games)}</b></div><div>Wins<b>${esc(R.wins)}</b></div><div>Losses<b>${esc(R.losses)}</b></div><div>Draws<b>${esc(R.draws)}</b></div><div>Avg accuracy<b>${fmtAcc(A.avg_accuracy)}</b></div><div>Opening / Middle / End<b style="font-size:18px">${fmtAcc(A.avg_opening)} / ${fmtAcc(A.avg_middlegame)} / ${fmtAcc(A.avg_endgame)}</b></div>${['rapid','blitz','bullet','daily'].filter(k=>p.profile&&p.profile[k+'_rating']!=null).map(k=>`<div>${k[0].toUpperCase()+k.slice(1)} rating<b>${esc(p.profile[k+'_rating'])}</b></div>`).join('')}</div>`}}}
+  if(me){try{const p=await api('api/players/'+encodeURIComponent(me));const R=p.results,A=p.accuracy||{};
+   st.innerHTML=`<p class="note" style="margin:0 0 6px">Stats for ${esc(me)}${admin?' across all games':' in your games'}</p><div class="gst"><div>Games<b>${esc(R.games)}</b></div><div>Wins<b>${esc(R.wins)}</b></div><div>Losses<b>${esc(R.losses)}</b></div><div>Draws<b>${esc(R.draws)}</b></div><div>Avg accuracy<b>${fmtAcc(A.avg_accuracy)}</b></div><div>Opening / Middle / End<b style="font-size:18px">${fmtAcc(A.avg_opening)} / ${fmtAcc(A.avg_middlegame)} / ${fmtAcc(A.avg_endgame)}</b></div>${['rapid','blitz','bullet','daily'].filter(k=>p.profile&&p.profile[k+'_rating']!=null).map(k=>`<div>${k[0].toUpperCase()+k.slice(1)} rating<b>${esc(p.profile[k+'_rating'])}</b></div>`).join('')}</div>`}catch(e){}}}
  catch(e){box.innerHTML=`<p class="err">Couldn’t load games: ${esc(e.message)}</p>`}}
-$('#glist').addEventListener('click',async e=>{const tr=e.target.closest('tr[data-g]');if(!tr)return;
- try{const r=await fetch('api/games/'+tr.dataset.g);const g=await r.json();if(!r.ok)throw new Error(g.error);load(g.pgn_text,true,g.source)}catch(err){dbShow('Couldn’t open game: '+err.message,true)}});
+$('#glist').addEventListener('click',async e=>{const del=e.target.closest('[data-del]');
+ if(del){e.stopPropagation();if(!confirm(`Delete game #${del.dataset.del} for everyone? Its PGN and reviews are removed too.`))return;
+  try{await api('api/games/'+del.dataset.del,{method:'DELETE'});dbShow(`Game #${del.dataset.del} deleted`);renderGames()}catch(x){dbShow('Delete failed: '+x.message,true)}return}
+ const tr=e.target.closest('tr[data-g]');if(!tr)return;
+ try{const g=await api('api/games/'+tr.dataset.g);load(g.pgn_text,true,g.source)}catch(err){dbShow('Couldn’t open game: '+err.message,true)}});
 $('#gRef').onclick=renderGames;$('#gq').addEventListener('keydown',e=>{if(e.key==='Enter')renderGames()});
+
+/* Admin */
+async function renderAdmin(){if(!ME||ME.role!=='admin')return;
+ const U=$('#adUsers'),PL=$('#adPlayers'),AC=$('#adActivity');
+ try{const us=await api('api/admin/users');
+  U.innerHTML=`<table class="gt stack"><thead><tr><th>Username</th><th>Name</th><th>chess.com</th><th>Role</th><th>Status</th><th class="n">Games</th><th>Last sign-in</th><th></th></tr></thead><tbody>${us.map(u=>`<tr data-u="${Number(u.user_id)}"><td data-l="Username"><b>${esc(u.login_name)}</b></td><td data-l="Name">${esc(u.display_name)}</td><td data-l="chess.com">${esc(u.chess_username||'–')}</td>
+   <td data-l="Role"><select class="cb" data-role aria-label="Role for ${esc(u.login_name)}" ${u.user_id===ME.id?'disabled':''}><option value="user"${u.role==='user'?' selected':''}>User</option><option value="admin"${u.role==='admin'?' selected':''}>Admin</option></select></td>
+   <td data-l="Status">${u.is_active?'Active':'<span class="err">Disabled</span>'}</td><td data-l="Games" class="n">${esc(u.games)}</td><td data-l="Last sign-in">${esc(fmtWhen(u.last_login_at))||'never'}</td>
+   <td>${u.user_id===ME.id?'<span class="note">you</span>':`<button class="lnk" data-act="${u.is_active?'off':'on'}">${u.is_active?'Disable':'Enable'}</button> <button class="lnk" data-act="pw">Reset password</button>`}</td></tr>`).join('')}</tbody></table>`}catch(e){U.innerHTML=`<p class="err">${esc(e.message)}</p>`}
+ try{const ps=await api('api/admin/players');
+  PL.innerHTML=ps.length?`<table class="gt stack"><thead><tr><th>Player</th><th class="n">Rapid</th><th class="n">Blitz</th><th class="n">Bullet</th><th class="n">Games</th><th class="n">W / L / D</th><th></th></tr></thead><tbody>${ps.map(p=>`<tr><td data-l="Player"><b>${esc(p.username)}</b>${p.is_bot?' <span class="note">bot</span>':''}</td><td data-l="Rapid" class="n">${esc(p.rapid_rating??'–')}</td><td data-l="Blitz" class="n">${esc(p.blitz_rating??'–')}</td><td data-l="Bullet" class="n">${esc(p.bullet_rating??'–')}</td><td data-l="Games" class="n">${esc(p.games??0)}</td><td data-l="W / L / D" class="n">${esc(p.wins??0)} / ${esc(p.losses??0)} / ${esc(p.draws??0)}</td><td><button class="lnk" style="color:#e0402a" data-delp="${Number(p.player_id)}" data-name="${esc(p.username)}" data-games="${Number(p.games||0)}">Delete</button></td></tr>`).join('')}</tbody></table>`:'<p class="note">No players yet.</p>'}catch(e){PL.innerHTML=`<p class="err">${esc(e.message)}</p>`}
+ renderActivity()}
+async function renderActivity(){const AC=$('#adActivity');const u=$('#adActUser').value.trim();
+ try{const rows=await api('api/admin/activity?limit=300'+(u?'&user='+encodeURIComponent(u):''));
+  AC.innerHTML=rows.length?`<table class="gt stack"><thead><tr><th>When</th><th>User</th><th>Action</th><th>Target</th><th>IP</th></tr></thead><tbody>${rows.map(r=>`<tr><td data-l="When">${esc(fmtWhen(r.at))}</td><td data-l="User">${esc(r.login_name||'–')}</td><td data-l="Action">${esc(String(r.action).replace(/_/g,' '))}</td><td data-l="Target">${esc(r.target||'')}</td><td data-l="IP">${esc(r.ip||'')}</td></tr>`).join('')}</tbody></table>`:'<p class="note">No activity yet.</p>'}catch(e){AC.innerHTML=`<p class="err">${esc(e.message)}</p>`}}
+$('#adRef').onclick=renderActivity;$('#adActUser').addEventListener('keydown',e=>{if(e.key==='Enter')renderActivity()});
+$('#adUsers').addEventListener('change',async e=>{const sel=e.target.closest('[data-role]');if(!sel)return;const id=sel.closest('tr').dataset.u;
+ try{await api('api/admin/users/'+id,{method:'PATCH',body:{role:sel.value}});dbShow('Role updated')}catch(x){dbShow(x.message,true)}renderAdmin()});
+$('#adUsers').addEventListener('click',async e=>{const b=e.target.closest('[data-act]');if(!b)return;const id=b.closest('tr').dataset.u;let body;
+ if(b.dataset.act==='pw'){const pw=prompt('New password for this user (8+ characters):');if(!pw)return;body={password:pw}}else body={isActive:b.dataset.act==='on'};
+ try{await api('api/admin/users/'+id,{method:'PATCH',body});dbShow(b.dataset.act==='pw'?'Password reset; the user was signed out':'User updated')}catch(x){dbShow(x.message,true)}renderAdmin()});
+$('#adPlayers').addEventListener('click',async e=>{const b=e.target.closest('[data-delp]');if(!b)return;
+ if(!confirm(`Delete player “${b.dataset.name}” and all ${b.dataset.games} of their games? This can’t be undone.`))return;
+ try{const j=await api('api/admin/players/'+b.dataset.delp,{method:'DELETE'});dbShow(`Deleted ${b.dataset.name} and ${j.gamesDeleted} game(s)`)}catch(x){dbShow(x.message,true)}renderAdmin()});
+$('#newUser').addEventListener('submit',async e=>{e.preventDefault();const err=$('#nuErr');err.textContent='';
+ const body={loginName:$('#nuLogin').value.trim(),displayName:$('#nuName').value.trim(),chessUsername:$('#nuChess').value.trim(),password:$('#nuPass').value,role:$('#nuRole').value};
+ if(!body.loginName||body.password.length<8){err.textContent='Enter a username and a password of 8+ characters.';return}
+ try{await api('api/admin/users',{method:'POST',body});e.target.reset();dbShow(`User ${body.loginName} created`);renderAdmin()}catch(x){err.textContent=x.message}});
 
 $('#pgn').value='';
 /* ---------- native engine on the local server ---------- */
@@ -884,15 +1030,15 @@ const NATIVE={ok:false,name:''};const LIVE_DEPTH=20;
 const ENG=()=>NATIVE.ok?NATIVE.name:'Stockfish 10 (browser)';
 const NATIVE_DEPTH={10:14,12:18,14:20,16:22};
 const effDepth=()=>{const d=+$('#depth').value||12;return NATIVE.ok?(NATIVE_DEPTH[d]||18):d};
-async function nativeAnalyze(fen,depth,mpv){try{const r=await fetch('api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fen,depth,multipv:mpv})});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j.lines}catch(e){console.warn('Native engine:',e.message);return null}}
-async function engineInit(){const el=$('#engs');if(!/^https?:$/.test(location.protocol))return;
- try{const r=await fetch('api/engine');const j=await r.json();
+async function nativeAnalyze(fen,depth,mpv){try{return (await api('api/analyze',{method:'POST',body:{fen,depth,multipv:mpv}})).lines}catch(e){console.warn('Native engine:',e.message);return null}}
+async function engineInit(){const el=$('#engs');if(!SERVED||!ME)return;
+ try{const j=await api('api/engine');
   if(j.available){NATIVE.ok=true;NATIVE.name=j.name||'Stockfish';el.className='dbs on';el.textContent=`Engine: ${NATIVE.name} on this PC (${j.threads} threads)`;
    const lab={10:'Quick',12:'Standard',14:'Deep',16:'Deeper'};for(const o of $('#depth').options)o.textContent=`${lab[o.value]} · depth ${NATIVE_DEPTH[o.value]}`}
   else{el.className='dbs off';el.textContent='Engine: Stockfish 10 in the browser (no native engine found)'}}catch(e){}}
 
-dbInit();engineInit();$('#me').value=ls.get('gr:me')||'Siddhesh2608';const d=ls.get('gr:depth');if(d)$('#depth').value=d;
-tab(location.hash.slice(1));
+$('#me').value=ls.get('gr:me')||'';const d=ls.get('gr:depth');if(d)$('#depth').value=d;
+(async()=>{if(await dbInit()){try{ME=(await api('api/me')).user}catch(e){ME=null}if(ME)unlockApp();else lockApp()}else tab(location.hash.slice(1))})();
 }
 </script>
 </body>
